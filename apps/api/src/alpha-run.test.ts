@@ -80,7 +80,11 @@ describe("alpha run dry run (recorded Fathom API fixture)", () => {
     expect(code).toBe(0);
     expect(network).not.toHaveBeenCalled();
 
-    // Only the requested meeting is previewed and written; the other meeting in the window is not.
+    // Assert the private router state as well as the exported files.
+    const state = JSON.parse(await readFile(resolve(root, "data/quarantine/alpha-exit-state.json"), "utf8"));
+    expect(state.meetings.map((m: { provenance: { sourceMeetingId: string } }) => m.provenance.sourceMeetingId)).toEqual(["900000001"]);
+    expect(state.proposals).toHaveLength(2);
+    expect(JSON.stringify(state)).not.toContain("900000002");
     const inbox = await readdir(resolve(root, "data/quarantine/obsidian-inbox"));
     const approved = await readdir(resolve(root, "data/quarantine/obsidian-approved"));
     expect(inbox).toHaveLength(1);
@@ -133,6 +137,12 @@ describe("alpha run dry run (recorded Fathom API fixture)", () => {
     );
     expect(report.ok).toBe(false);
     expect(report.failure).toContain("Recording 999 was not returned for the window");
+    const files = await readdir(resolve(root, "data/quarantine"));
+    if (files.includes("alpha-exit-state.json")) {
+      const state = JSON.parse(await readFile(resolve(root, "data/quarantine/alpha-exit-state.json"), "utf8"));
+      expect(state.meetings).toEqual([]);
+      expect(state.proposals).toEqual([]);
+    }
     expect(report.criteria.find((criterion) => criterion.id === "A2")).toMatchObject({ status: "not-run" });
   });
 

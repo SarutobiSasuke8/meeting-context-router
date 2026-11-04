@@ -72,13 +72,11 @@ export async function runAlphaExit(intake: AlphaExitIntake, root: string, runId 
         const data = response.json().data as { meetingId: string; proposalIds: string[]; duplicate: boolean };
         return { status: response.statusCode, ...data };
       }
-      const response = await app.inject({ method: "POST", url: "/v1/sources/fathom/sync", headers: auth, payload: { createdAfter: intake.createdAfter, createdBefore: intake.createdBefore, maxMeetings: 100 } });
+      const response = await app.inject({ method: "POST", url: "/v1/sources/fathom/sync", headers: auth, payload: { recordingId: intake.meetingId, createdAfter: intake.createdAfter, createdBefore: intake.createdBefore, maxMeetings: 100 } });
       if (response.statusCode !== 202) throw new Error(`Fathom sync returned ${response.statusCode}`);
-      const meeting = (await readState(config.statePath)).meetings.find((candidate) => candidate.provenance.sourceMeetingId === intake.meetingId);
-      if (!meeting) throw new Error("The meeting id was not in the Fathom sync window");
-      const proposals = (await app.inject({ method: "GET", url: "/v1/proposals", headers: auth })).json().data as RoutingProposal[];
-      const sync = response.json().data as { created: number; duplicates: number };
-      return { status: response.statusCode, meetingId: meeting.id, proposalIds: proposals.filter((proposal) => proposal.meetingId === meeting.id).map((proposal) => proposal.id), duplicate: sync.created === 0 && sync.duplicates > 0 };
+      const { selected } = response.json().data as { selected?: { meetingId: string; proposalIds: string[]; duplicate: boolean } };
+      if (!selected) throw new Error("The meeting id was not in the Fathom sync window");
+      return { status: response.statusCode, ...selected };
     }
 
     const totals = async () => ({

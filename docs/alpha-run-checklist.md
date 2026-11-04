@@ -6,6 +6,8 @@ Background: [QA/ALPHA_EXIT_E2E.md](../QA/ALPHA_EXIT_E2E.md) (the flow) and [QA/D
 
 ## What stays safe
 
+The runner passes the recording ID to the sync route. Fathom can return neighbouring meetings on the same list pages. Only the selected recording is normalised and saved in router state. If it is absent from the first 100 entries in the supplied window, the run stops before creating a proposal, even if an earlier run found that recording. Narrow the dates and retry. The ordinary sync endpoint still imports a batch when called without `recordingId`.
+
 - Everything is written under `data/quarantine/` in the repository, which is gitignored. Nothing goes to your real vault.
 - The CRM proposal is never approved or delivered. The run refuses any request to a host other than `api.fathom.ai`.
 - Router state is a fresh file per run (`data/quarantine/alpha-exit-state-<run>.json`). Your normal `data/state.json` is not read or changed.

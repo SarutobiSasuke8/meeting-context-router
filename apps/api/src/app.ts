@@ -282,16 +282,23 @@ export async function buildApp(config: RouterConfig, store = new JsonRouterStore
   });
 
   const fathomSyncSchema = z.object({
+    recordingId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional(),
     createdAfter: z.iso.datetime().optional(),
     createdBefore: z.iso.datetime().optional(),
     maxMeetings: z.number().int().min(1).max(100).default(25),
-  }).default({ maxMeetings: 25 });
+  }).strict().default({ maxMeetings: 25 });
   app.post("/v1/sources/fathom/sync", { preHandler: requireScope("source:sync") }, async (request, reply) => {
     if (!config.fathomApiKey) return reply.code(503).send({ error: { code: "fathom_api_not_configured", message: "Fathom API sync is not configured", requestId: request.id } });
+    const options = fathomSyncSchema.safeParse(request.body);
+    if (!options.success) return reply.code(400).send({ error: { code: "invalid_fathom_sync", message: "Invalid recording or sync window", requestId: request.id } });
     try {
-      const meetings = await fetchFathomMeetings(config.fathomApiKey, fathomSyncSchema.parse(request.body));
+      const meetings = await fetchFathomMeetings(config.fathomApiKey, options.data);
       const results = await Promise.all(meetings.map((meeting) => store.ingest(applyRetention(meeting))));
-      return reply.code(202).send({ data: { fetched: meetings.length, created: results.filter((result) => !result.duplicate).length, duplicates: results.filter((result) => result.duplicate).length } });
+      const selected = options.data.recordingId ? results[0] : undefined;
+      return reply.code(202).send({ data: {
+        fetched: meetings.length, created: results.filter((result) => !result.duplicate).length, duplicates: results.filter((result) => result.duplicate).length,
+        ...(selected ? { selected: { meetingId: selected.meeting.id, proposalIds: selected.proposals.map((proposal) => proposal.id), duplicate: selected.duplicate } } : {}),
+      } });
     } catch (error) {
       request.log.error({ err: error, source: "fathom" }, "Meeting source sync failed");
       return reply.code(502).send({ error: { code: "source_sync_failed", message: "Fathom meetings could not be synchronized", requestId: request.id } });
