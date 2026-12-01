@@ -44,10 +44,12 @@ export const fathomPayloadSchema = z.object({
 const fathomListSchema = z.object({
   limit: z.number().int().nullable(),
   next_cursor: z.string().nullable(),
-  items: z.array(fathomPayloadSchema),
+  items: z.array(z.unknown()),
 });
+const recordingKey = fathomPayloadSchema.pick({ recording_id: true, created_at: true });
 
 export interface FathomSyncOptions {
+  recordingId?: string | undefined;
   createdAfter?: string | undefined;
   createdBefore?: string | undefined;
   maxMeetings?: number | undefined;
@@ -155,6 +157,10 @@ export async function fetchFathomMeetings(
 ): Promise<CanonicalMeeting[]> {
   const maxMeetings = Math.min(Math.max(options.maxMeetings ?? 25, 1), 100);
   const meetings: CanonicalMeeting[] = [];
+  const cursors = new Set<string>();
+  const after = options.createdAfter ? Date.parse(options.createdAfter) : -Infinity;
+  const before = options.createdBefore ? Date.parse(options.createdBefore) : Infinity;
+  let examined = 0;
   let cursor: string | null = null;
   do {
     const url = new URL("https://api.fathom.ai/external/v1/meetings");
@@ -172,10 +178,25 @@ export async function fetchFathomMeetings(
     if (!response.ok) throw new Error(`Fathom API request failed with status ${response.status}`);
     const page = fathomListSchema.parse(await response.json());
     for (const item of page.items) {
-      meetings.push(normalizeFathomMeeting(item, { transport: "api", signatureVerified: false }));
-      if (meetings.length >= maxMeetings) return meetings;
+      examined++;
+      if (options.recordingId === undefined) {
+        meetings.push(normalizeFathomMeeting(item, { transport: "api", signatureVerified: false }));
+      } else {
+        const key = recordingKey.safeParse(item);
+        if (key.success && String(key.data.recording_id) === options.recordingId) {
+          const created = Date.parse(key.data.created_at);
+          if (created >= after && created < before) {
+            return [normalizeFathomMeeting(item, { transport: "api", signatureVerified: false })];
+          }
+        }
+      }
+      if (examined >= maxMeetings) return meetings;
     }
     cursor = page.next_cursor;
+    if (cursor) {
+      if (cursors.has(cursor) || cursors.size >= 100) throw new Error("Fathom pagination did not finish within the lookup limit.");
+      cursors.add(cursor);
+    }
   } while (cursor);
   return meetings;
 }

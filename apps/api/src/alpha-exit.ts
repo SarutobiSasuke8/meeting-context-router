@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderObsidianMeeting } from "@meeting-context-router/destination-obsidian";
@@ -17,6 +17,8 @@ import { previewRoutingProposal } from "./dogfood.js";
 export type AlphaExitIntake =
   | { kind: "fixture"; payload: unknown }
   | { kind: "fathom-api"; meetingId: string; fathomApiKey: string; createdAfter: string; createdBefore: string };
+
+export class FathomRecordingNotFoundError extends Error {}
 
 export interface AlphaExitResult {
   sourceMeetingId: string;
@@ -48,7 +50,6 @@ export async function runAlphaExit(intake: AlphaExitIntake, root: string, runId 
   const quarantine = resolve(root, "data/quarantine");
   const approvedRoot = resolve(quarantine, "obsidian-approved");
   const inbox = resolve(quarantine, "obsidian-inbox");
-  await mkdir(approvedRoot, { recursive: true });
   // A local, per-run webhook secret: the fixture path exercises the router's
   // real signature check without any Fathom credential.
   const webhookSecret = `whsec_${randomBytes(32).toString("base64")}`;
@@ -62,7 +63,7 @@ export async function runAlphaExit(intake: AlphaExitIntake, root: string, runId 
       { id: "alpha-exit-operator", type: "human", token: OPERATOR_TOKEN, scopes: ["meeting:read", "proposal:read", "proposal:review", "proposal:deliver", "source:sync"] },
     ]),
   });
-  const app = await buildApp(config);
+  const app = await buildApp(config, undefined, { deferInitialWrite: true });
   try {
     async function ingest() {
       if (intake.kind === "fixture") {
@@ -72,13 +73,11 @@ export async function runAlphaExit(intake: AlphaExitIntake, root: string, runId 
         const data = response.json().data as { meetingId: string; proposalIds: string[]; duplicate: boolean };
         return { status: response.statusCode, ...data };
       }
-      const response = await app.inject({ method: "POST", url: "/v1/sources/fathom/sync", headers: auth, payload: { createdAfter: intake.createdAfter, createdBefore: intake.createdBefore, maxMeetings: 100 } });
+      const response = await app.inject({ method: "POST", url: "/v1/sources/fathom/sync", headers: auth, payload: { recordingId: intake.meetingId, createdAfter: intake.createdAfter, createdBefore: intake.createdBefore, maxMeetings: 100 } });
       if (response.statusCode !== 202) throw new Error(`Fathom sync returned ${response.statusCode}`);
-      const meeting = (await readState(config.statePath)).meetings.find((candidate) => candidate.provenance.sourceMeetingId === intake.meetingId);
-      if (!meeting) throw new Error("The meeting id was not in the Fathom sync window");
-      const proposals = (await app.inject({ method: "GET", url: "/v1/proposals", headers: auth })).json().data as RoutingProposal[];
-      const sync = response.json().data as { created: number; duplicates: number };
-      return { status: response.statusCode, meetingId: meeting.id, proposalIds: proposals.filter((proposal) => proposal.meetingId === meeting.id).map((proposal) => proposal.id), duplicate: sync.created === 0 && sync.duplicates > 0 };
+      const { selected } = response.json().data as { selected?: { meetingId: string; proposalIds: string[]; duplicate: boolean } };
+      if (!selected) throw new FathomRecordingNotFoundError("The meeting id was not in the Fathom sync window");
+      return { status: response.statusCode, ...selected };
     }
 
     const totals = async () => ({

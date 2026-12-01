@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -80,7 +80,11 @@ describe("alpha run dry run (recorded Fathom API fixture)", () => {
     expect(code).toBe(0);
     expect(network).not.toHaveBeenCalled();
 
-    // Only the requested meeting is previewed and written; the other meeting in the window is not.
+    // Assert the private router state as well as the exported files.
+    const state = JSON.parse(await readFile(resolve(root, "data/quarantine/alpha-exit-state.json"), "utf8"));
+    expect(state.meetings.map((m: { provenance: { sourceMeetingId: string } }) => m.provenance.sourceMeetingId)).toEqual(["900000001"]);
+    expect(state.proposals).toHaveLength(2);
+    expect(JSON.stringify(state)).not.toContain("900000002");
     const inbox = await readdir(resolve(root, "data/quarantine/obsidian-inbox"));
     const approved = await readdir(resolve(root, "data/quarantine/obsidian-approved"));
     expect(inbox).toHaveLength(1);
@@ -133,7 +137,41 @@ describe("alpha run dry run (recorded Fathom API fixture)", () => {
     );
     expect(report.ok).toBe(false);
     expect(report.failure).toContain("Recording 999 was not returned for the window");
+    expect(await readdir(root)).toEqual([]);
     expect(report.criteria.find((criterion) => criterion.id === "A2")).toMatchObject({ status: "not-run" });
+  });
+
+  it("saves the diagnostic report when Fathom is unavailable", async () => {
+    const root = await tempRoot();
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+    const failed = capture();
+    expect(await main([], validEnv, failed.io, { root, runId: "unavailable" })).toBe(1);
+    const report = await readFile(resolve(root, "data/quarantine/alpha-run-unavailable.report.txt"), "utf8");
+    expect(report).toContain("The Fathom API call failed");
+    expect(report).not.toContain(validEnv.FATHOM_API_KEY);
+  });
+
+  it("leaves an existing quarantine untouched when its recording is outside a new lookup window", async () => {
+    const root = await tempRoot();
+    const fixture = await loadRecordedFixture();
+    vi.stubGlobal("fetch", recordedFathomFetch(fixture));
+    const env = {
+      ...validEnv, FATHOM_API_KEY: DRY_RUN_API_KEY,
+      MEETING_ROUTER_ALPHA_RECORDING_ID: fixture.recordingId,
+      MEETING_ROUTER_ALPHA_CREATED_AFTER: fixture.createdAfter,
+      MEETING_ROUTER_ALPHA_CREATED_BEFORE: fixture.createdBefore,
+    };
+    expect(await main([], env, capture().io, { root, runId: "found" })).toBe(0);
+    const statePath = resolve(root, "data/quarantine/alpha-exit-state.json");
+    const previousState = await stat(statePath, { bigint: true });
+    const files = await readdir(root, { recursive: true });
+
+    const outOfWindow = { ...env, MEETING_ROUTER_ALPHA_CREATED_BEFORE: "2026-10-16T09:00:00Z" };
+    const stopped = capture();
+    expect(await main([], outOfWindow, stopped.io, { root, runId: "outside" })).toBe(1);
+    expect(stopped.out.join("")).toContain("was not returned for the window");
+    expect(await readdir(root, { recursive: true })).toEqual(files);
+    expect((await stat(statePath, { bigint: true })).mtimeNs).toBe(previousState.mtimeNs);
   });
 
   it("judges a repeat run on its own files, leaving earlier quarantine output untouched", async () => {

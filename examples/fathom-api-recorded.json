@@ -19,7 +19,7 @@
           "calendar_invitees": [
             { "name": "Fixture Teammate", "email": "teammate@example.invalid", "is_external": false }
           ],
-          "default_summary": { "markdown_formatted": "Synthetic stand-up in the same sync window. It must be ingested but never previewed, approved or written." },
+          "default_summary": { "markdown_formatted": "Synthetic stand-up in the same sync window. It is a neighbour that the targeted intake must skip." },
           "action_items": [],
           "transcript": [
             { "speaker": { "display_name": "Fixture Teammate" }, "text": "Synthetic stand-up transcript marker: never written anywhere.", "timestamp": "00:00:30" }

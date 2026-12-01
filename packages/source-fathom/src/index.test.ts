@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { normalizeFathomWebhook, verifyFathomWebhook } from "./index.js";
+import { fetchFathomMeetings, normalizeFathomWebhook, verifyFathomWebhook } from "./index.js";
 
 const body = JSON.stringify({
   title: "Quarterly Business Review",
@@ -44,5 +44,34 @@ describe("Fathom adapter", () => {
     expect(meeting.actionItems[0]?.description).toBe("Ship it");
     expect(meeting.decisions).toEqual([]);
     expect(meeting.provenance.signatureVerified).toBe(true);
+  });
+});
+describe("Fathom sync selection", () => {
+  const page = (items: unknown[], next_cursor: string | null = null) =>
+    new Response(JSON.stringify({ items, next_cursor, limit: 2 }));
+  const row = (id: number) => ({ ...JSON.parse(body), recording_id: id });
+
+  it("retains existing bulk sync and caps the number of rows examined during a targeted lookup", async () => {
+    const fetchPage = async () => page([row(1), row(2)]);
+    const bulk = await fetchFathomMeetings("fixture", {}, fetchPage);
+    expect(bulk.map((meeting) => meeting.provenance.sourceMeetingId)).toEqual(["1", "2"]);
+    expect(await fetchFathomMeetings("fixture", { recordingId: "2", maxMeetings: 1 }, fetchPage)).toEqual([]);
+    const selected = await fetchFathomMeetings("fixture", { recordingId: "2" }, fetchPage);
+    expect(selected.map((meeting) => meeting.provenance.sourceMeetingId)).toEqual(["2"]);
+  });
+
+  it("skips a matching ID outside the requested window even if the source returns it", async () => {
+    const fetchPage = async () => page([row(1)]);
+    const at = row(1).created_at;
+    expect(await fetchFathomMeetings("fixture", { recordingId: "1", createdBefore: at }, fetchPage)).toEqual([]);
+    expect(await fetchFathomMeetings("fixture", { recordingId: "1", createdAfter: "2026-08-13T00:00:00Z" }, fetchPage)).toEqual([]);
+    expect(await fetchFathomMeetings("fixture", { recordingId: "1", createdAfter: at }, fetchPage)).toHaveLength(1);
+  });
+
+  it("stops on a repeated empty-page cursor", async () => {
+    let calls = 0;
+    const fetchPage = async () => { calls++; return page([], "loop"); };
+    await expect(fetchFathomMeetings("fixture", { recordingId: "1" }, fetchPage)).rejects.toThrow("pagination");
+    expect(calls).toBe(2);
   });
 });
