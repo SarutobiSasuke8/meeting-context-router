@@ -18,6 +18,8 @@ export type AlphaExitIntake =
   | { kind: "fixture"; payload: unknown }
   | { kind: "fathom-api"; meetingId: string; fathomApiKey: string; createdAfter: string; createdBefore: string };
 
+export class FathomRecordingNotFoundError extends Error {}
+
 export interface AlphaExitResult {
   sourceMeetingId: string;
   quarantineProposalPath: string;
@@ -74,7 +76,7 @@ export async function runAlphaExit(intake: AlphaExitIntake, root: string, runId 
       const response = await app.inject({ method: "POST", url: "/v1/sources/fathom/sync", headers: auth, payload: { recordingId: intake.meetingId, createdAfter: intake.createdAfter, createdBefore: intake.createdBefore, maxMeetings: 100 } });
       if (response.statusCode !== 202) throw new Error(`Fathom sync returned ${response.statusCode}`);
       const { selected } = response.json().data as { selected?: { meetingId: string; proposalIds: string[]; duplicate: boolean } };
-      if (!selected) throw new Error("The meeting id was not in the Fathom sync window");
+      if (!selected) throw new FathomRecordingNotFoundError("The meeting id was not in the Fathom sync window");
       return { status: response.statusCode, ...selected };
     }
 

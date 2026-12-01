@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { runAlphaExit, type AlphaExitResult } from "./alpha-exit.js";
+import { FathomRecordingNotFoundError, runAlphaExit, type AlphaExitResult } from "./alpha-exit.js";
 
 // One command for the Fathom alpha run: validate the environment, ingest one
 // Fathom meeting through the router's real sync route, route it, approve the
@@ -59,6 +59,7 @@ export interface AlphaRunReport {
   fathom: { requests: number; meetingsReturned: number; transcriptLinesCompared: number; refusedRequests: number };
   criteria: AlphaCriterion[];
   failure: string | null;
+  recordingNotFound: boolean;
   result: AlphaExitResult | null;
 }
 
@@ -156,7 +157,7 @@ function explain(error: unknown, settings: AlphaRunSettings) {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   const message = error instanceof Error ? error.message.slice(0, 200) : "unknown error";
   if (code === "EEXIST") return "A quarantine proposal for this meeting already exists in data/quarantine/obsidian-inbox/ from an earlier run. Move that file out of the folder (keep it if it carries review notes), then run again.";
-  if (message.includes("not in the Fathom sync window")) return `Recording ${settings.recordingId} was not returned for the window ${settings.createdAfter} to ${settings.createdBefore}. Check the recording_id and widen the window (the sync reads at most 100 meetings).`;
+  if (error instanceof FathomRecordingNotFoundError) return `Recording ${settings.recordingId} was not returned for the window ${settings.createdAfter} to ${settings.createdBefore}. Check the recording_id and widen the window (the sync reads at most 100 meetings).`;
   if (message.includes("Fathom sync returned 502")) return "The Fathom API call failed. Check that FATHOM_API_KEY is valid and that this machine can reach api.fathom.ai.";
   return message;
 }
@@ -186,10 +187,12 @@ export async function runAlphaRun(settings: AlphaRunSettings, options: { root: s
 
   let result: AlphaExitResult | null = null;
   let failure: string | null = null;
+  let recordingNotFound = false;
   try {
     result = await runAlphaExit({ kind: "fathom-api", meetingId: settings.recordingId, fathomApiKey: settings.fathomApiKey, createdAfter: settings.createdAfter, createdBefore: settings.createdBefore }, options.root, runId);
   } catch (error) {
     failure = explain(error, settings);
+    recordingNotFound = error instanceof FathomRecordingNotFoundError;
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -207,7 +210,7 @@ export async function runAlphaRun(settings: AlphaRunSettings, options: { root: s
     const check = (ok: boolean, detail: string) => ({ status: (ok ? "pass" : "fail") as CriterionStatus, detail });
 
     results.set("A2", check(r.first.status === 202 && r.first.proposalIds.length > 0 && r.sourceMeetingId === settings.recordingId,
-      `sync status ${r.first.status}, duplicate ${r.first.duplicate}, ${r.first.proposalIds.length} proposals, ${r.countsAfterFirst.meetings} meetings in the window`));
+      `sync status ${r.first.status}, duplicate ${r.first.duplicate}, ${r.first.proposalIds.length} proposals, stored meeting count ${r.countsAfterFirst.meetings}`));
     results.set("A3", check(proposal !== null && inside(r.quarantineProposalPath, inbox) && proposal.includes("type: quarantined-routing-proposal\nstatus: pending"),
       `data/quarantine/obsidian-inbox/${r.quarantineProposalPath.split(/[\\/]/).pop()}`));
     const leaked = linesCompared.filter((line) => proposal?.includes(line) || note?.includes(line)).length;
@@ -245,6 +248,7 @@ export async function runAlphaRun(settings: AlphaRunSettings, options: { root: s
     fathom: { requests: observation.requests, meetingsReturned: observation.meetings, transcriptLinesCompared: linesCompared.length, refusedRequests: observation.refused },
     criteria,
     failure,
+    recordingNotFound,
     result,
   };
 }
@@ -304,7 +308,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv, io: AlphaRunI
   io.stdout(`${text}\n`);
   // Keep a copy beside the quarantine output so it can be sent back as is.
   const reportPath = resolve(root, "data/quarantine", `alpha-run-${report.runId}.report.txt`);
-  if (!report.result || report.result.first.duplicate) return report.ok ? 0 : 1;
+  if (report.recordingNotFound || report.result?.first.duplicate) return report.ok ? 0 : 1;
   await mkdir(dirname(reportPath), { recursive: true });
   await writeFile(reportPath, `${text}\n`, { encoding: "utf8", flag: "wx" }).then(() => io.stdout(`Report saved: ${reportPath}\n`), () => undefined);
   return report.ok ? 0 : 1;

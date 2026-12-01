@@ -141,6 +141,16 @@ describe("alpha run dry run (recorded Fathom API fixture)", () => {
     expect(report.criteria.find((criterion) => criterion.id === "A2")).toMatchObject({ status: "not-run" });
   });
 
+  it("saves the diagnostic report when Fathom is unavailable", async () => {
+    const root = await tempRoot();
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+    const failed = capture();
+    expect(await main([], validEnv, failed.io, { root, runId: "unavailable" })).toBe(1);
+    const report = await readFile(resolve(root, "data/quarantine/alpha-run-unavailable.report.txt"), "utf8");
+    expect(report).toContain("The Fathom API call failed");
+    expect(report).not.toContain(validEnv.FATHOM_API_KEY);
+  });
+
   it("leaves an existing quarantine untouched when its recording is outside a new lookup window", async () => {
     const root = await tempRoot();
     const fixture = await loadRecordedFixture();
