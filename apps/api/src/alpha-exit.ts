@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderObsidianMeeting } from "@meeting-context-router/destination-obsidian";
@@ -48,7 +48,6 @@ export async function runAlphaExit(intake: AlphaExitIntake, root: string, runId 
   const quarantine = resolve(root, "data/quarantine");
   const approvedRoot = resolve(quarantine, "obsidian-approved");
   const inbox = resolve(quarantine, "obsidian-inbox");
-  await mkdir(approvedRoot, { recursive: true });
   // A local, per-run webhook secret: the fixture path exercises the router's
   // real signature check without any Fathom credential.
   const webhookSecret = `whsec_${randomBytes(32).toString("base64")}`;
@@ -62,7 +61,7 @@ export async function runAlphaExit(intake: AlphaExitIntake, root: string, runId 
       { id: "alpha-exit-operator", type: "human", token: OPERATOR_TOKEN, scopes: ["meeting:read", "proposal:read", "proposal:review", "proposal:deliver", "source:sync"] },
     ]),
   });
-  const app = await buildApp(config);
+  const app = await buildApp(config, undefined, { deferInitialWrite: true });
   try {
     async function ingest() {
       if (intake.kind === "fixture") {

@@ -304,7 +304,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv, io: AlphaRunI
   io.stdout(`${text}\n`);
   // Keep a copy beside the quarantine output so it can be sent back as is.
   const reportPath = resolve(root, "data/quarantine", `alpha-run-${report.runId}.report.txt`);
-  if (report.result?.first.duplicate) return report.ok ? 0 : 1;
+  if (!report.result || report.result.first.duplicate) return report.ok ? 0 : 1;
   await mkdir(dirname(reportPath), { recursive: true });
   await writeFile(reportPath, `${text}\n`, { encoding: "utf8", flag: "wx" }).then(() => io.stdout(`Report saved: ${reportPath}\n`), () => undefined);
   return report.ok ? 0 : 1;

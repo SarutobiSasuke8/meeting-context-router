@@ -60,6 +60,14 @@ describe("Fathom sync selection", () => {
     expect(selected.map((meeting) => meeting.provenance.sourceMeetingId)).toEqual(["2"]);
   });
 
+  it("skips a matching ID outside the requested window even if the source returns it", async () => {
+    const fetchPage = async () => page([row(1)]);
+    const at = row(1).created_at;
+    expect(await fetchFathomMeetings("fixture", { recordingId: "1", createdBefore: at }, fetchPage)).toEqual([]);
+    expect(await fetchFathomMeetings("fixture", { recordingId: "1", createdAfter: "2026-08-13T00:00:00Z" }, fetchPage)).toEqual([]);
+    expect(await fetchFathomMeetings("fixture", { recordingId: "1", createdAfter: at }, fetchPage)).toHaveLength(1);
+  });
+
   it("stops on a repeated empty-page cursor", async () => {
     let calls = 0;
     const fetchPage = async () => { calls++; return page([], "loop"); };

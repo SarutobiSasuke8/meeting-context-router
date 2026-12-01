@@ -10,7 +10,7 @@ The runner passes the recording ID to the sync route. Fathom can return neighbou
 
 - Everything is written under `data/quarantine/` in the repository, which is gitignored. Nothing goes to your real vault.
 - The CRM proposal is never approved or delivered. The run refuses any request to a host other than `api.fathom.ai`.
-- Router state is a fresh file per run (`data/quarantine/alpha-exit-state-<run>.json`). Your normal `data/state.json` is not read or changed.
+- Live runs share `data/quarantine/alpha-exit-state.json` so a second invocation can recognise the same recording. A missing recording leaves existing state and files untouched. A fresh quarantine is created only after a match.
 - Transcripts are dropped at the ingest boundary and never written to the proposal or the note. The run checks this (criterion A4).
 - The report prints ids, paths, counts and statuses only. It never prints the API key or meeting text.
 - Pick a low-stakes internal meeting with no client financials, health, legal or personal matters.
@@ -34,7 +34,7 @@ Set these in the current terminal session only. Do not put them in `.env` or any
 | `MEETING_ROUTER_ALPHA_CREATED_AFTER` | Start of a window that contains the meeting, UTC ISO date-time, for example `2026-10-22T00:00:00Z`. |
 | `MEETING_ROUTER_ALPHA_CREATED_BEFORE` | End of the window, later than the start, for example `2026-10-23T00:00:00Z`. |
 
-The window filters on the meeting's `created_at` in Fathom, which can differ from the scheduled start. The day the meeting was recorded is usually right; if the run says the recording was not returned, widen the window by a day either side. Every meeting in the window is ingested into the run's own state file (up to 100), but only the requested recording is previewed, approved and written.
+The window filters on the meeting's `created_at` in Fathom, which can differ from the scheduled start. The day the meeting was recorded is usually right; if the run says the recording was not returned, widen the window by a day either side. On a busy day, narrow the window around the recording’s creation time to keep it within the 100-entry lookup limit.
 
 PowerShell:
 
@@ -105,7 +105,7 @@ Each criterion has a detail line under it. Exit code 0 means every automated cri
 
 ## 5. Do the manual check (M1)
 
-Open the two files named on the `Result:` line. Check the title, attendees, summary and action items read correctly and that no transcript text appears. The note has one Summary heading. The quarantine preview uses the router proposal ID and names its actual Fathom intake transport.
+The harness exercises the approval and delivery steps inside quarantine. Alexei supplies the separate M1 verdict after reading the two files named on the `Result:` line. Check the title, attendees, summary and action items read correctly and that no transcript text appears. The note has one Summary heading. The quarantine preview uses the router proposal ID and names its actual Fathom intake transport.
 
 ## 6. Clean up
 

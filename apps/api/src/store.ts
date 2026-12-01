@@ -108,14 +108,13 @@ export class JsonRouterStore {
     return this.encryption.key !== null;
   }
 
-  async init(): Promise<void> {
-    await mkdir(dirname(this.path), { recursive: true });
+  async init({ deferInitialWrite = false } = {}): Promise<void> {
     let raw: string;
     try {
       raw = await readFile(this.path, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      await this.persist(this.state);
+      if (!deferInitialWrite) await this.persist(this.state);
       return;
     }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -139,8 +138,9 @@ export class JsonRouterStore {
     } else {
       this.state = migrateRouterState(parsed);
     }
-    // Re-persist so migrations and key rotations take effect immediately.
-    await this.persist(this.state);
+    // The persistent service applies migrations and key rotations at startup.
+    // Quarantine runs keep reads side-effect free until a recording is selected.
+    if (!deferInitialWrite) await this.persist(this.state);
   }
 
   listMeetingSummaries(limit: number, offset: number): { meetings: MeetingSummary[]; total: number } {
@@ -432,6 +432,7 @@ export class JsonRouterStore {
   private async persist(state: RouterState): Promise<void> {
     const serialized = `${JSON.stringify(state, null, 2)}\n`;
     const contents = this.encryption.key ? encrypt(serialized, this.encryption.key) : serialized;
+    await mkdir(dirname(this.path), { recursive: true });
     const temporary = `${this.path}.tmp`;
     await writeFile(temporary, contents, { encoding: "utf8", mode: 0o600 });
     await rename(temporary, this.path);

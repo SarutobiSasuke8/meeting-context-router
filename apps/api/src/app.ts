@@ -69,7 +69,11 @@ function principalAllows(principal: RequestPrincipal, scope: Scope): boolean {
   return principal.scopes.includes(scope) || principal.scopes.includes("admin");
 }
 
-export async function buildApp(config: RouterConfig, store = new JsonRouterStore(config.statePath, { key: config.stateKey, previousKey: config.statePreviousKey }, undefined, { outboundWebhook: config.outboundWebhook !== null })) {
+export async function buildApp(
+  config: RouterConfig,
+  store = new JsonRouterStore(config.statePath, { key: config.stateKey, previousKey: config.statePreviousKey }, undefined, { outboundWebhook: config.outboundWebhook !== null }),
+  { deferInitialWrite = false } = {},
+) {
   // Configuration failures surface at startup, not during a delivery attempt.
   if (config.crm.activityPath) {
     try {
@@ -92,7 +96,7 @@ export async function buildApp(config: RouterConfig, store = new JsonRouterStore
       throw new Error("Outbound webhook retry budget exceeds MEETING_ROUTER_DELIVERY_LEASE_SECONDS; lower the attempts, timeout or backoff, or raise the lease");
     }
   }
-  await store.init();
+  await store.init({ deferInitialWrite });
   const app = Fastify({
     bodyLimit: 2 * 1024 * 1024,
     logger: {

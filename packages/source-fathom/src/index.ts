@@ -46,7 +46,7 @@ const fathomListSchema = z.object({
   next_cursor: z.string().nullable(),
   items: z.array(z.unknown()),
 });
-const recordingKey = fathomPayloadSchema.pick({ recording_id: true });
+const recordingKey = fathomPayloadSchema.pick({ recording_id: true, created_at: true });
 
 export interface FathomSyncOptions {
   recordingId?: string | undefined;
@@ -158,6 +158,8 @@ export async function fetchFathomMeetings(
   const maxMeetings = Math.min(Math.max(options.maxMeetings ?? 25, 1), 100);
   const meetings: CanonicalMeeting[] = [];
   const cursors = new Set<string>();
+  const after = options.createdAfter ? Date.parse(options.createdAfter) : -Infinity;
+  const before = options.createdBefore ? Date.parse(options.createdBefore) : Infinity;
   let examined = 0;
   let cursor: string | null = null;
   do {
@@ -182,7 +184,10 @@ export async function fetchFathomMeetings(
       } else {
         const key = recordingKey.safeParse(item);
         if (key.success && String(key.data.recording_id) === options.recordingId) {
-          return [normalizeFathomMeeting(item, { transport: "api", signatureVerified: false })];
+          const created = Date.parse(key.data.created_at);
+          if (created >= after && created < before) {
+            return [normalizeFathomMeeting(item, { transport: "api", signatureVerified: false })];
+          }
         }
       }
       if (examined >= maxMeetings) return meetings;
